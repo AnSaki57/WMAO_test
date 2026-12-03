@@ -24,18 +24,27 @@ kaplay({
     height: GRID_ROWS*GRID_SIZE,
     background: BG_COLOUR,
 });
-console.log(height);
 
 let phase = "PREP" // "PREP" / "BATTLE"
 let config = [];
-let unitCounts = [[
-    "basicCircle",
-    0,  // Count
+let unitData = [[
+    "baseCircle",
+    [], // Config
+    2,  // MaxCount
     0,  // Lvl
+    () => circle(UNIT_SIZE/2),  // Shape
+    100,    // Health
+    35,     // DPS
+    65,     // Speed
 ],[
     "tankSquare",
+    [],
     0,
-    0,
+    0, 
+    () => rect(UNIT_SIZE, UNIT_SIZE, { radius: 4 }),
+    400,
+    15,
+    30,
 ],
 ];
 
@@ -43,29 +52,40 @@ let coins = 0;
 let currUnits = 0;
 let maxUnits = 2;
 
-function spawnUnit(x, y, team) {
+function spawnUnit(x, y, type, team) {
     const isAlly = team === "ally";
+    let makeshape, uhealth, udps, uspeed;
+    for (t of unitData) {
+        if (t[0]===type) {
+            makeshape = t[4];
+            uhealth = t[5];
+            udps = t[6];
+            uspeed = t[7];
+            break;
+        }
+    }
+    
     x = snapCoord(x);
     y = snapCoord(y);
-
+    
     for (const [cx,cy] in config) {
         if (cx===x && cy===y) return;
     }
-
+    
     return add([
-        //rect(UNIT_SIZE, UNIT_SIZE, { radius: UNIT_SIZE/2 }),
-        circle(UNIT_SIZE/2),
+        makeshape(),
         pos(x, y),
         anchor("center"),
         area(),
         color(isAlly ? rgb(ALLY_BLUE) : rgb(ENEMY_RED)),
         outline(DEF_BORDER_THICKNESS, rgb(UNIT_BORDER)),
-        health(isAlly ? DEF_HEALTH : DEF_HEALTH+5),
+        health(uhealth),
         "unit",
+        type,
         team,
         {
-            speed: DEF_SPEED,
-            dps: DEF_DPS,
+            speed: uspeed,
+            dps: udps,
             attackCooldown: 0,
         },
     ]);
@@ -80,11 +100,11 @@ function setupBattlefield() {
     destroyAll("unit");
 
     for (let i = 0; i < 5; i++) {
-        spawnUnit(GRID_SIZE*(18+i), GRID_SIZE*(7+Math.abs(i-2)), "enemy");
+        spawnUnit(GRID_SIZE*(18+i), GRID_SIZE*(7+Math.abs(i-2)), "baseCircle", "enemy");
     }
 
     for (const unit of config) {
-        spawnUnit(unit[0] , unit[1], "ally");
+        spawnUnit(unit[0] , unit[1], "baseCircle", "ally");
     }
 
     setGridColour(BG_BORDER_COLOUR);
@@ -176,7 +196,7 @@ function putUnit() {
     currUnits++;
     unitsTextRefresh();
 
-    spawnUnit(m.x, m.y, "ally");
+    spawnUnit(m.x, m.y, "baseCircle", "ally");
     config.push([
         snapCoord(m.x),
         snapCoord(m.y),
@@ -268,12 +288,6 @@ onUpdate("unit", (unit) => {
         minDist = d;
         nearest = t;
         }
-    }
-
-    // 1. Move toward target if not already touching
-    if (minDist > UNIT_SIZE-2) {
-        const dir = nearest.pos.sub(unit.pos).unit();
-        unit.move(dir.scale(unit.speed));
     }
 
     // 2. Seek toward nearest enemy
