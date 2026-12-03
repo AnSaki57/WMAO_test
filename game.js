@@ -1,17 +1,33 @@
 const GRID_SIZE = 40;
+const GRID_ROWS = 24;
+const GRID_COLS = 41;
+
+const BG_COLOUR = [28, 33, 43];
+const BG_BORDER_COLOUR = [60, 70, 90];
+const ALLY_BLUE = [70, 150, 255];
+const ENEMY_RED = [240, 80, 80];
+const UNIT_BORDER = [200, 200, 100];
+
+const UNIT_SIZE = 28;
+const RECT_RAD = 4;
+const DEF_BORDER_THICKNESS = 2;
+
+const DEF_HEALTH = 100;
+const DEF_DPS = 35;
+const DEF_SPEED = 75;
 
 kaplay({
-    width: 41*GRID_SIZE,
-    height: 24*GRID_SIZE,
-    background: [28, 33, 43],
+    width: GRID_COLS*GRID_SIZE,
+    height: GRID_ROWS*GRID_SIZE,
+    background: BG_COLOUR,
 });
 
 let phase = "PREP" // "PREP" / "BATTLE"
 let config = [];
 let unitCounts = [[
     "basicCircle",
-    0,
-    0,
+    0,  // Count
+    0,  // Lvl
 ],[
     "tankSquare",
     0,
@@ -21,20 +37,27 @@ let unitCounts = [[
 
 function spawnUnit(x, y, team) {
     const isAlly = team === "ally";
+    x = snapCoord(x);
+    y = snapCoord(y);
+
+    for (const [cx,cy] in config) {
+        if (cx===x && cy===y) return;
+    }
 
     return add([
-        rect(28, 28, { radius: 4 }),
+        //rect(UNIT_SIZE, UNIT_SIZE, { radius: UNIT_SIZE/2 }),
+        circle(UNIT_SIZE/2),
         pos(x, y),
         anchor("center"),
         area(),
-        color(isAlly ? rgb(70, 150, 255) : rgb(240, 80, 80)),
-        outline(2, rgb(200, 200, 100)),
-        health(isAlly ? 100 : 100),
+        color(isAlly ? rgb(ALLY_BLUE) : rgb(ENEMY_RED)),
+        outline(DEF_BORDER_THICKNESS, rgb(UNIT_BORDER)),
+        health(isAlly ? DEF_HEALTH : DEF_HEALTH+5),
         "unit",
         team,
         {
-            speed: 75,
-            dps: 35,
+            speed: DEF_SPEED,
+            dps: DEF_DPS,
             attackCooldown: 0,
         },
     ]);
@@ -48,13 +71,8 @@ function setupBattlefield() {
     phase = "PREP";
     destroyAll("unit");
 
-    /*for (let row = 0; row < 2; row++) {
-        for (let col = 0; col < 2; col++) {
-            units.push(spawnUnit(snapCoord(GRID_SIZE*5 + col*240), snapCoord(GRID_SIZE*5 + row*240), "enemy"));
-        }
-    }*/
     for (let i = 0; i < 5; i++) {
-        spawnUnit(snapCoord(GRID_SIZE*18+i*40), snapCoord(GRID_SIZE*7 + Math.abs(i-2)*40), "enemy");
+        spawnUnit(GRID_SIZE*(18+i), GRID_SIZE*(7+Math.abs(i-2)), "enemy");
     }
 
     for (const unit of config) {
@@ -62,10 +80,11 @@ function setupBattlefield() {
     }
 }
 
+// Divider
 add([
     rect(width(), 2),
     pos(0, height() / 2),
-    color(60, 70, 90),
+    color(BG_BORDER_COLOUR),
 ]);
 
 // UI Header text
@@ -85,7 +104,7 @@ onMousePress("left", () => {
 
     const m = mousePos();
     // Restrict placement to the left half of the screen
-    if (m.y < height() / 2 - GRID_SIZE / 2) return;
+    if (m.y < height() / 2) return;
 
     spawnUnit(snapCoord(m.x), snapCoord(m.y), "ally");
     config.push([
@@ -99,7 +118,7 @@ onMousePress("right", () => {
 
     const m = mousePos();
     // Restrict removal to the left half of the screen
-    if (m.y < height() / 2 - GRID_SIZE / 2) return;
+    if (m.y < height() / 2) return;
 
     const sx = snapCoord(m.x);
     const sy = snapCoord(m.y);
@@ -170,8 +189,6 @@ onCollideUpdate("ally", "enemy", (ally, enemy) => {
         enemy.hurt(ally.dps * dt());
         ally.attackCooldown = 1;
     }
-
-    //enemy.hurt(ally.dps * dt());
 });
 
 // Remove units when health hits 0
