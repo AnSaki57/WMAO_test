@@ -3,6 +3,7 @@ const GRID_ROWS = 24;
 const GRID_COLS = 41;
 
 const BG_COLOUR = [28, 33, 43];
+const BOX_COLOUR = [25, 35, 40];
 const BG_BORDER_COLOUR = [60, 70, 90];
 const ALLY_BLUE = [70, 150, 255];
 const ENEMY_RED = [240, 80, 80];
@@ -14,13 +15,16 @@ const DEF_BORDER_THICKNESS = 2;
 
 const DEF_HEALTH = 100;
 const DEF_DPS = 35;
-const DEF_SPEED = 75;
+const DEF_SPEED = 25;
+
+const SEPARATION_STRENGTH = 10;
 
 kaplay({
     width: GRID_COLS*GRID_SIZE,
     height: GRID_ROWS*GRID_SIZE,
     background: BG_COLOUR,
 });
+console.log(height);
 
 let phase = "PREP" // "PREP" / "BATTLE"
 let config = [];
@@ -82,6 +86,34 @@ function setupBattlefield() {
     for (const unit of config) {
         spawnUnit(unit[0] , unit[1], "ally");
     }
+
+    setGridColour(BG_BORDER_COLOUR);
+}
+
+// Grid
+let Grid = [];
+for (let row = 0; row < GRID_ROWS/2; row++) {
+    Grid = add([
+        rect(width(), 1),
+        pos(0, height() / 2 + row*GRID_SIZE),
+        color(BG_BORDER_COLOUR),
+        "gridline",
+        "rowline",
+    ]);
+}
+for (let col = 0; col < GRID_COLS; col++) {
+    Grid = add([
+        rect(1, height()/2),
+        pos(col*GRID_SIZE, height()/2),
+        color(BG_BORDER_COLOUR),
+        "gridline",
+        "colline",
+    ]);
+}
+function setGridColour(c) {
+    get("gridline").forEach(line => {
+        line.color = rgb(c);
+    });
 }
 
 // Divider
@@ -181,6 +213,7 @@ onKeyPress("space", () => {
         phase = "BATTLE";
         statusText.text = "BATTLE IN PROGRESS! | Press R to Reset";
     }
+    setGridColour(BOX_COLOUR);
 });
 
 // Reset the game
@@ -220,10 +253,43 @@ onUpdate("unit", (unit) => {
         }
     }
 
-    // Move toward target if not already touching
-    if (minDist > 26) {
+    // 1. Move toward target if not already touching
+    if (minDist > UNIT_SIZE-2) {
         const dir = nearest.pos.sub(unit.pos).unit();
         unit.move(dir.scale(unit.speed));
+    }
+
+    // 2. Seek toward nearest enemy
+    let moveVec = vec2(0, 0);
+    if (minDist > UNIT_SIZE - 2) {
+        moveVec = moveVec.add(nearest.pos.sub(unit.pos).unit());
+    }
+
+    // 3. Separate from any unit that is too close
+    for (const other of get("unit")) {
+        if (other === unit) continue;
+
+        const isSameTeam = other.is("ally") === unit.is("ally");
+        // Keep opponents at UNIT_SIZE - 2 so onCollideUpdate still fires
+        const minSpace = isSameTeam ? UNIT_SIZE + 6 : UNIT_SIZE - 2;
+
+        const diff = unit.pos.sub(other.pos);
+        const dist = diff.len();
+
+        if (dist < minSpace) {
+            const pushDir = dist === 0
+                ? vec2(rand(-1, 1), rand(-1, 1)).unit()
+                : diff.unit();
+            const weight = (minSpace - dist) / minSpace;
+            moveVec = moveVec.add(pushDir.scale(weight * SEPARATION_STRENGTH));
+        }
+    }
+
+    // 4. Apply movement (clamp length to 1 so tiny overlaps don't jitter)
+    const len = moveVec.len();
+    if (len > 0) {
+        const clamped = len > 1 ? moveVec.unit() : moveVec;
+        unit.move(clamped.scale(unit.speed));
     }
 
     if (unit.attackCooldown>0) unit.attackCooldown -= 1/dt();
