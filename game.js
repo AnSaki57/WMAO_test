@@ -159,7 +159,7 @@ const unitsText = add([
 // --- INPUTS ---
 
 // Click to place an allied unit snapped to a grid
-onMousePress("left", () => {
+function putUnit() {
     if (phase !== "PREP") return;
     
     const m = mousePos();
@@ -181,9 +181,15 @@ onMousePress("left", () => {
         snapCoord(m.x),
         snapCoord(m.y),
     ]);
+};
+onMousePress("left", putUnit);
+onMouseDown("left", () => {
+    if (isKeyDown("shift")) {
+        putUnit();
+    }
 });
 
-onMousePress("right", () => {
+function removeUnit() {
     if (phase !== "PREP") return;
 
     const m = mousePos();
@@ -205,6 +211,12 @@ onMousePress("right", () => {
         currUnits++;
     }
     unitsTextRefresh();
+};
+onMousePress("right", removeUnit);
+onMouseDown("right", () => {
+    if (isKeyDown("shift")) {
+        removeUnit();
+    }
 });
 
 // Start the battle
@@ -218,8 +230,13 @@ onKeyPress("space", () => {
 
 // Reset the game
 onKeyPress("r", () => {
+    if (isKeyDown("shift")) {
+        config = [];
+        currUnits = 0;
+        unitsTextRefresh();
+    }
     setupBattlefield();
-    statusText.text = "PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset";
+    statusText.text = "PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset | B: Buy units";
 });
 
 // Buy more units
