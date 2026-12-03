@@ -35,6 +35,10 @@ let unitCounts = [[
 ],
 ];
 
+let coins = 0;
+let currUnits = 0;
+let maxUnits = 2;
+
 function spawnUnit(x, y, team) {
     const isAlly = team === "ally";
     x = snapCoord(x);
@@ -89,11 +93,35 @@ add([
 
 // UI Header text
 const statusText = add([
-  text("PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset", {
-    size: 16,
-  }),
-  pos(20, 16),
-  color(220, 225, 235),
+    text("PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset | B: Buy units", {
+        size: 16,
+    }),
+    pos(20, 16),
+    color(220, 225, 235),
+]);
+
+// Coins info
+function coinsTextRefresh() {
+    coinsText.text = "Coins: " + coins;
+}
+const coinsText = add([
+    text("Coins: " + coins, {
+        size: 25,
+    }),
+    pos(20,40),
+    color(220, 225, 235),
+]);
+
+// Units info
+function unitsTextRefresh() {
+    unitsText.text = "Units: " + currUnits + "/" + maxUnits;
+}
+const unitsText = add([
+    text("Units: " + currUnits + "/" + maxUnits, {
+        size: 25,
+    }),
+    pos(20,70),
+    color(220, 225, 235),
 ]);
 
 // --- INPUTS ---
@@ -101,12 +129,22 @@ const statusText = add([
 // Click to place an allied unit snapped to a grid
 onMousePress("left", () => {
     if (phase !== "PREP") return;
-
+    
     const m = mousePos();
     // Restrict placement to the left half of the screen
     if (m.y < height() / 2) return;
+    // Disallow double placement
+    for (const unit of get("ally")) {
+        if (snapCoord(m.x)==snapCoord(unit.pos.x) && snapCoord(m.y)==snapCoord(unit.pos.y)) {
+            return;
+        }
+    }
 
-    spawnUnit(snapCoord(m.x), snapCoord(m.y), "ally");
+    if (currUnits===maxUnits) return;
+    currUnits++;
+    unitsTextRefresh();
+
+    spawnUnit(m.x, m.y, "ally");
     config.push([
         snapCoord(m.x),
         snapCoord(m.y),
@@ -124,57 +162,71 @@ onMousePress("right", () => {
     const sy = snapCoord(m.y);
 
     for (const unit of get("ally")) {
-        console.log(unit);
         if (sx==snapCoord(unit.pos.x) && sy==snapCoord(unit.pos.y)) {
             destroy(unit);
             config = config.filter(([x,y]) => !(x === sx && y == sy));
         }
     }
+    
+    currUnits = 0;
+    for (const _ of get("ally")) {
+        currUnits++;
+    }
+    unitsTextRefresh();
 });
 
 // Start the battle
 onKeyPress("space", () => {
-  if (phase === "PREP") {
-    phase = "BATTLE";
-    statusText.text = "BATTLE IN PROGRESS! | Press R to Reset";
-  }
+    if (phase === "PREP") {
+        phase = "BATTLE";
+        statusText.text = "BATTLE IN PROGRESS! | Press R to Reset";
+    }
 });
 
 // Reset the game
 onKeyPress("r", () => {
-  setupBattlefield();
-  statusText.text = "PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset";
+    setupBattlefield();
+    statusText.text = "PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset";
+});
+
+// Buy more units
+onKeyPress("b", () => {
+    if (coins<=0) return;
+    coins--;
+    maxUnits++;
+    coinsTextRefresh();
+    unitsTextRefresh();
 });
 
 // --- GAME LOOP & COMBAT ---
 
 // Move every unit toward its nearest opponent
 onUpdate("unit", (unit) => {
-  if (phase !== "BATTLE") return;
+    if (phase !== "BATTLE") return;
 
-  const enemyTag = unit.is("ally") ? "enemy" : "ally";
-  const targets = get(enemyTag);
-  if (targets.length === 0) return;
+    const enemyTag = unit.is("ally") ? "enemy" : "ally";
+    const targets = get(enemyTag);
+    if (targets.length === 0) return;
 
-  // Find closest target
-  let nearest = targets[0];
-  let minDist = unit.pos.dist(nearest.pos);
+    // Find closest target
+    let nearest = targets[0];
+    let minDist = unit.pos.dist(nearest.pos);
 
-  for (const t of targets) {
-    const d = unit.pos.dist(t.pos);
-    if (d < minDist) {
-      minDist = d;
-      nearest = t;
+    for (const t of targets) {
+        const d = unit.pos.dist(t.pos);
+        if (d < minDist) {
+        minDist = d;
+        nearest = t;
+        }
     }
-  }
 
-  // Move toward target if not already touching
-  if (minDist > 26) {
-    const dir = nearest.pos.sub(unit.pos).unit();
-    unit.move(dir.scale(unit.speed));
-  }
+    // Move toward target if not already touching
+    if (minDist > 26) {
+        const dir = nearest.pos.sub(unit.pos).unit();
+        unit.move(dir.scale(unit.speed));
+    }
 
-  if (unit.attackCooldown>0) unit.attackCooldown -= 1/dt();
+    if (unit.attackCooldown>0) unit.attackCooldown -= 1/dt();
 });
 
 // Deal damage continuously while colliding
@@ -193,7 +245,11 @@ onCollideUpdate("ally", "enemy", (ally, enemy) => {
 
 // Remove units when health hits 0
 on("death", "unit", (unit) => {
-  destroy(unit);
+    if (unit.is("enemy")) {
+        coins++;
+        coinsTextRefresh();
+    }
+    destroy(unit);
 });
 
 setupBattlefield();
