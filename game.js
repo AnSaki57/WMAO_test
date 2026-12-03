@@ -1,54 +1,71 @@
-// Initialize the game window
+const GRID_SIZE = 40;
+
 kaplay({
-  width: 800,
-  height: 500,
-  background: [28, 33, 43],
+    width: 41*GRID_SIZE,
+    height: 24*GRID_SIZE,
+    background: [28, 33, 43],
 });
 
-const GRID_SIZE = 40;
-let phase = "PREP"; // "PREP" or "BATTLE"
+let phase = "PREP" // "PREP" / "BATTLE"
+let config = [];
+let unitCounts = [[
+    "basicCircle",
+    0,
+    0,
+],[
+    "tankSquare",
+    0,
+    0,
+],
+];
 
-// Helper: Spawn an ally or enemy unit
 function spawnUnit(x, y, team) {
-  const isAlly = team === "ally";
+    const isAlly = team === "ally";
 
-  return add([
-    rect(28, 28, { radius: 4 }),
-    pos(x, y),
-    anchor("center"),
-    area(), // Enables collision detection
-    color(isAlly ? rgb(70, 150, 255) : rgb(240, 80, 80)),
-    outline(2, rgb(255, 255, 255)),
-    //health(100),
-    health(isAlly ? 100 : 100),
-    "unit", // Shared tag for all fighters
-    team,   // "ally" or "enemy"
-    {
-      speed: 75,
-      dps: 35, // Damage per second when colliding
-    },
-  ]);
+    return add([
+        rect(28, 28, { radius: 4 }),
+        pos(x, y),
+        anchor("center"),
+        area(),
+        color(isAlly ? rgb(70, 150, 255) : rgb(240, 80, 80)),
+        outline(2, rgb(200, 200, 100)),
+        health(isAlly ? 100 : 100),
+        "unit",
+        team,
+        {
+            speed: 75,
+            dps: 35,
+            attackCooldown: 0,
+        },
+    ]);
 }
 
-// Helper: Set up the battlefield
+function snapCoord(c) {
+    return Math.floor(c / GRID_SIZE) * GRID_SIZE + GRID_SIZE / 2;
+}
+
 function setupBattlefield() {
-  phase = "PREP";
-  destroyAll("unit");
+    phase = "PREP";
+    destroyAll("unit");
 
-  // Spawn a default enemy formation on the right side
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 2; col++) {
-    	spawnUnit(475 + col * 50, 110 + row * 50, "enemy");
+    /*for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 2; col++) {
+            units.push(spawnUnit(snapCoord(GRID_SIZE*5 + col*240), snapCoord(GRID_SIZE*5 + row*240), "enemy"));
+        }
+    }*/
+    for (let i = 0; i < 5; i++) {
+        spawnUnit(snapCoord(GRID_SIZE*18+i*40), snapCoord(GRID_SIZE*7 + Math.abs(i-2)*40), "enemy");
     }
-    // spawnUnit(680, 110 + row * 70, "enemy");
-  }
+
+    for (const unit of config) {
+        spawnUnit(unit[0] , unit[1], "ally");
+    }
 }
 
-// Draw the deployment zone divider line
 add([
-  rect(2, height()),
-  pos(width() / 2, 0),
-  color(60, 70, 90),
+    rect(width(), 2),
+    pos(0, height() / 2),
+    color(60, 70, 90),
 ]);
 
 // UI Header text
@@ -64,16 +81,36 @@ const statusText = add([
 
 // Click to place an allied unit snapped to a grid
 onMousePress("left", () => {
-  if (phase !== "PREP") return;
+    if (phase !== "PREP") return;
 
-  const m = mousePos();
-  // Restrict placement to the left half of the screen
-  if (m.x > width() / 2 - GRID_SIZE / 2) return;
+    const m = mousePos();
+    // Restrict placement to the left half of the screen
+    if (m.y < height() / 2 - GRID_SIZE / 2) return;
 
-  const snapX = Math.floor(m.x / GRID_SIZE) * GRID_SIZE + GRID_SIZE / 2;
-  const snapY = Math.floor(m.y / GRID_SIZE) * GRID_SIZE + GRID_SIZE / 2;
+    spawnUnit(snapCoord(m.x), snapCoord(m.y), "ally");
+    config.push([
+        snapCoord(m.x),
+        snapCoord(m.y),
+    ]);
+});
 
-  spawnUnit(snapX, snapY, "ally");
+onMousePress("right", () => {
+    if (phase !== "PREP") return;
+
+    const m = mousePos();
+    // Restrict removal to the left half of the screen
+    if (m.y < height() / 2 - GRID_SIZE / 2) return;
+
+    const sx = snapCoord(m.x);
+    const sy = snapCoord(m.y);
+
+    for (const unit of get("ally")) {
+        console.log(unit);
+        if (sx==snapCoord(unit.pos.x) && sy==snapCoord(unit.pos.y)) {
+            destroy(unit);
+            config = config.filter(([x,y]) => !(x === sx && y == sy));
+        }
+    }
 });
 
 // Start the battle
@@ -117,13 +154,24 @@ onUpdate("unit", (unit) => {
     const dir = nearest.pos.sub(unit.pos).unit();
     unit.move(dir.scale(unit.speed));
   }
+
+  if (unit.attackCooldown>0) unit.attackCooldown -= 1/dt();
 });
 
 // Deal damage continuously while colliding
 onCollideUpdate("ally", "enemy", (ally, enemy) => {
-  if (phase !== "BATTLE") return;
-  ally.hurt(enemy.dps * dt());
-  enemy.hurt(ally.dps * dt());
+    if (phase !== "BATTLE") return;
+
+    if (enemy.attackCooldown <= 0) {
+        ally.hurt(enemy.dps * dt());
+        enemy.attackCooldown = 1;
+    }
+    if (ally.attackCooldown <= 0) {
+        enemy.hurt(ally.dps * dt());
+        ally.attackCooldown = 1;
+    }
+
+    //enemy.hurt(ally.dps * dt());
 });
 
 // Remove units when health hits 0
@@ -131,5 +179,4 @@ on("death", "unit", (unit) => {
   destroy(unit);
 });
 
-// Start the first round
 setupBattlefield();
