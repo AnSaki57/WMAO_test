@@ -25,8 +25,8 @@ const SEPARATION_STRENGTH = 10;
 
 // Main window
 kaplay({
-    width: GRID_COLS*GRID_SIZE,
-    height: GRID_ROWS*GRID_SIZE,
+    width: GRID_COLS * GRID_SIZE,
+    height: GRID_ROWS * GRID_SIZE,
     background: BG_COLOUR,
 });
 
