@@ -67,25 +67,27 @@ let currUnitType = "baseCircle";
 function spawnUnit(x, y, type, team, respawn=false) {
     const isAlly = team === "ally";
     
-    x = snapCoord(x);
-    y = snapCoord(y);
+    let sx = snapCoord(x);
+    let sy = snapCoord(y);
     
-    for (const {config} of Object.values(unitData)) {
-        for (const {cx,cy} of config) {
-            if (cx===x && cy===y) return;
-        }
-    }
     
     // Add this to its respective config only if it's an ally,
     // and wasn't added previously
     if (isAlly && !respawn) {
-        unitData[type].config.push({x: x,y: y});
+        for (const {config} of Object.values(unitData)) {
+            for (const {x,y} of config) {
+                console.log(sx, sy, x, y);
+                if (sx===x && sy===y) return;
+            }
+        }
+
+        unitData[type].config.push({x: sx,y: sy});
     }
     
     // Add the actual unit into the context
     return add([
         unitData[type].shape(),
-        pos(x, y),
+        pos(sx, sy),
         anchor("center"),
         area(),
         color(isAlly ? rgb(ALLY_BLUE) : rgb(ENEMY_RED)),
@@ -120,6 +122,7 @@ function setupBattlefield() {
     // Respawn allies from previous battle, exactly where they were
     for (const [unitType, {config}] of Object.entries(unitData)) {
         for (const {x, y} of config) {
+            console.log(x, y, config);
             spawnUnit(x , y, unitType, "ally", true);
         }
     }
@@ -200,7 +203,7 @@ function coinsTextRefresh() {
 // Units' info display (unit shape: count/maxcount)
 const unitsText = add([]);
 let i = 0;
-for ([unitType, unit] of Object.entries(unitData)) {
+for (const [unitType, unit] of Object.entries(unitData)) {
     // Add unit shape
     unitsText.add([
         unit.shape(),
@@ -229,8 +232,8 @@ for ([unitType, unit] of Object.entries(unitData)) {
 
 // Refresh unit count displays, after an updating event
 function unitsTextRefresh() {
-    for (textContent of unitsText.get("textContent")) {
-        for ([unitType, unit] of Object.entries(unitData)) {
+    for (const textContent of unitsText.get("textContent")) {
+        for (const [unitType, unit] of Object.entries(unitData)) {
             if (textContent.is(unitType)) {
                 textContent.text = ": " + unit.currCount + "/" + unit.maxCount;
             }
@@ -327,8 +330,8 @@ onKeyPress("r", () => {
     if (isKeyDown("shift")) {
         for (const [unitType, unit] of Object.entries(unitData)) {
             unit.config = [];
+            unit.currCount = 0;
         }
-        currUnits = 0;
         unitsTextRefresh();
     }
     setupBattlefield();
@@ -399,7 +402,7 @@ onUpdate("unit", (unit) => {
         unit.move(clamped.scale(unit.speed));
     }
 
-    if (unit.attackCooldown>0) unit.attackCooldown -= 1/dt();
+    if (unit.attackCooldown>0) unit.attackCooldown -= 1;
 });
 
 // Deal damage continuously while colliding
@@ -407,12 +410,12 @@ onCollideUpdate("ally", "enemy", (ally, enemy) => {
     if (phase !== "BATTLE") return;
 
     if (enemy.attackCooldown <= 0) {
-        ally.hurt(enemy.dps * dt());
-        enemy.attackCooldown = 1;
+        ally.hurt(enemy.dps);
+        enemy.attackCooldown = 1/dt();
     }
     if (ally.attackCooldown <= 0) {
-        enemy.hurt(ally.dps * dt());
-        ally.attackCooldown = 1;
+        enemy.hurt(ally.dps);
+        ally.attackCooldown = 1/dt();
     }
 });
 
