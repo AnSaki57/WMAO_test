@@ -63,15 +63,18 @@ const LEVELS = [
     },
     {
         enemies: [
-            { type: "tankSquare", col: 18, row: 9, level: 1 },
-            { type: "tankSquare", col: 19, row: 9, level: 1 },
-            { type: "tankSquare", col: 20, row: 9, level: 1 },
-            { type: "tankSquare", col: 21, row: 9, level: 1 },
-            { type: "tankSquare", col: 22, row: 9, level: 1 },
-            { type: "baseCircle", col: 18, row: 7, level: 1 },
-            { type: "baseCircle", col: 20, row: 7, level: 1 },
-            { type: "baseCircle", col: 22, row: 7, level: 1 },
+            // Front 2x5 block of squares (rows 8–9, cols 18–22)
+            { type: "tankSquare", col: 18, row: 8, rows: 2, cols: 5, level: 2 },
+            // Back 2x5 block of circles (rows 6–7, cols 18–22)
+            { type: "baseCircle", col: 18, row: 6, rows: 2, cols: 5, level: 2 },
         ],
+    },
+    {
+        enemies: [
+            { type: "tankSquare", col: 4, row: 8, rows: 2, cols: 33, level: 3 },
+            { type: "baseCircle", col: 10, row: 5, rows: 3, cols: 5, level: 3 },
+            { type: "baseCircle", col: 26, row: 5, rows: 3, cols: 5, level: 3 },
+        ]
     },
 ];
 
@@ -155,8 +158,12 @@ function setupBattlefield() {
 
     // Spawn enemies defined for the current level
     const levelData = LEVELS[gameState.levelIndex];
-    for (const enemy of levelData.enemies) {
-        spawnUnit(enemy.col, enemy.row, enemy.type, "enemy", enemy.level);
+    for (const { type, col, row, level = 1, rows = 1, cols = 1 } of levelData.enemies) {
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                spawnUnit(col + c, row + r, type, "enemy", level);
+            }
+        }
     }
 
     // Respawn allies from saved placements using current roster levels
