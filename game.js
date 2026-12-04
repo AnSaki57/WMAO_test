@@ -25,9 +25,11 @@ kaplay({
     background: BG_COLOUR,
 });
 
+
+
 let phase = "PREP" // "PREP" / "BATTLE"
-let config = [];
-let unitData = [[
+// let config = [];
+/*let unitData = [[
     "baseCircle",
     [], // Config
     2,  // MaxCount
@@ -46,46 +48,86 @@ let unitData = [[
     15,
     30,
 ],
-];
+];*/
+
+const createUnit = (overrides) => ({
+    config: [],
+    currCount: 0,
+    maxCount: 0,
+    lvl: 0,
+    health: 100,
+    dps: 10,
+    speed: 50,
+    ...overrides, // Overwrites only the defaults you specify
+});
+
+const unitData = {
+    baseCircle: createUnit({
+        maxCount: 2,
+        shape: () => circle(UNIT_SIZE / 2),
+        dps: 35,
+        speed: 65,
+    }),
+    tankSquare: createUnit({
+        shape: () => rect(UNIT_SIZE, UNIT_SIZE, { radius: 4 }),
+        health: 400,
+        dps: 15,
+        speed: 30,
+    }),
+};
 
 let coins = 0;
-let currUnits = 0;
-let maxUnits = 2;
+let currUnitType = "baseCircle";
+// let currUnits = 0;
+// let maxUnits = 2;
 
-function spawnUnit(x, y, type, team) {
+function spawnUnit(x, y, type, team, respawn=false) {
     const isAlly = team === "ally";
-    let makeshape, uhealth, udps, uspeed;
-    for (t of unitData) {
-        if (t[0]===type) {
-            makeshape = t[4];
-            uhealth = t[5];
-            udps = t[6];
-            uspeed = t[7];
-            break;
-        }
-    }
+    // let makeshape, uhealth, udps, uspeed;
+    // for (t of unitData) {
+    //     if (t[0]===type) {
+    //         makeshape = t[4];
+    //         uhealth = t[5];
+    //         udps = t[6];
+    //         uspeed = t[7];
+    //         break;
+    //     }
+    // }
+    // makeshape = unitData[type].shape;
+
     
     x = snapCoord(x);
     y = snapCoord(y);
     
-    for (const [cx,cy] in config) {
-        if (cx===x && cy===y) return;
+    for (const {config} of Object.values(unitData)) {
+        for (const {cx,cy} of config) {
+            //console.log(cx, cy, x, y, "koko\n");
+            if (cx===x && cy===y) return;
+        }
+    }
+    // for (const unitType of unitData) {
+    //     if (unitType[0] === type) {
+    //         unitType[1].push([x, y]);
+    //     }
+    // }
+    if (isAlly && !respawn) {
+        unitData[type].config.push({x: x,y: y});
     }
     
     return add([
-        makeshape(),
+        unitData[type].shape(),
         pos(x, y),
         anchor("center"),
         area(),
         color(isAlly ? rgb(ALLY_BLUE) : rgb(ENEMY_RED)),
         outline(DEF_BORDER_THICKNESS, rgb(UNIT_BORDER)),
-        health(uhealth),
+        health(unitData[type].health),
         "unit",
         type,
         team,
         {
-            speed: uspeed,
-            dps: udps,
+            speed: unitData[type].speed,
+            dps: unitData[type].dps,
             attackCooldown: 0,
         },
     ]);
@@ -103,8 +145,10 @@ function setupBattlefield() {
         spawnUnit(GRID_SIZE*(18+i), GRID_SIZE*(7+Math.abs(i-2)), "baseCircle", "enemy");
     }
 
-    for (const unit of config) {
-        spawnUnit(unit[0] , unit[1], "baseCircle", "ally");
+    for (const [unitType, {config}] of Object.entries(unitData)) {
+        for (const {x, y} of config) {
+            spawnUnit(x , y, unitType, "ally", true);
+        }
     }
 
     setGridColour(BG_BORDER_COLOUR);
@@ -143,13 +187,21 @@ add([
     color(BG_BORDER_COLOUR),
 ]);
 
+// --- TEXT CONTENT ---
+
+const TEXT_COLOUR = [220, 225, 235];
+const TEXT_SIZE = 25;
+const TEXT_LBUFFER = 20;
+const TEXT_UBUFFER = 15;
+const TEXT_LSPACE = 5;
+
 // UI Header text
 const statusText = add([
     text("PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset | B: Buy units", {
-        size: 16,
+        size: TEXT_SIZE,
     }),
-    pos(20, 16),
-    color(220, 225, 235),
+    pos(TEXT_LBUFFER, TEXT_UBUFFER),
+    color(TEXT_COLOUR),
 ]);
 
 // Coins info
@@ -158,14 +210,14 @@ function coinsTextRefresh() {
 }
 const coinsText = add([
     text("Coins: " + coins, {
-        size: 25,
+        size: TEXT_SIZE,
     }),
-    pos(20,40),
-    color(220, 225, 235),
+    pos(TEXT_LBUFFER,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)),
+    color(TEXT_COLOUR),
 ]);
 
 // Units info
-function unitsTextRefresh() {
+/*function unitsTextRefresh() {
     unitsText.text = "Units: " + currUnits + "/" + maxUnits;
 }
 const unitsText = add([
@@ -174,7 +226,56 @@ const unitsText = add([
     }),
     pos(20,70),
     color(220, 225, 235),
-]);
+]);*/
+
+const unitsText = add([]);
+let i = 0;
+for ([unitType, unit] of Object.entries(unitData)) {
+    unitsText.add([
+        unit.shape(),
+        pos(TEXT_LBUFFER+UNIT_SIZE/2,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)*2+(UNIT_SIZE+TEXT_LSPACE)*i+UNIT_SIZE/2),
+        anchor("center"),
+        area(),
+        color(ALLY_BLUE),
+        outline(DEF_BORDER_THICKNESS, rgb(UNIT_BORDER)),
+        "textIcon",
+        unitType,
+    ]);
+    let uc = 0;
+    get(unitType).forEach(_ => {uc++;});
+    unitsText.add([
+        text(": " + uc + "/" + unit.maxCount, {
+            size: TEXT_SIZE
+        }),
+        pos(TEXT_LBUFFER+UNIT_SIZE,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)*2+(UNIT_SIZE+TEXT_LSPACE)*i+TEXT_LSPACE),
+        color(TEXT_COLOUR),
+        "textContent",
+        unitType,
+    ]);
+
+    i++;
+}
+function unitsTextRefresh() {
+    // let i = 0;
+    // unitsText.get("*").forEach(unitType => {
+    //     let uc = 0;
+    //     get(unitType).forEach(_ => {uc++;});
+    //     unitType.get("textContent").text = ": " + uc + "/" + unitType.maxCount;
+
+    //     i++;
+    // });
+    for (textContent of unitsText.get("textContent")) {
+        // console.log(textContent.text);
+        for ([unitType, unit] of Object.entries(unitData)) {
+            // console.log(unitType, textContent);
+            if (textContent.is(unitType)) {
+                // console.log("koko");
+                textContent.text = ": " + unit.currCount + "/" + unit.maxCount;
+            }
+        }
+        // textContent.text = 
+    }
+}
 
 // --- INPUTS ---
 
@@ -192,15 +293,16 @@ function putUnit() {
         }
     }
 
-    if (currUnits===maxUnits) return;
-    currUnits++;
+    //if (currUnits===maxUnits) return;
+    if (unitData[currUnitType].currCount >= unitData[currUnitType].maxCount) return;
+    unitData[currUnitType].currCount++; 
     unitsTextRefresh();
 
-    spawnUnit(m.x, m.y, "baseCircle", "ally");
-    config.push([
-        snapCoord(m.x),
-        snapCoord(m.y),
-    ]);
+    spawnUnit(m.x, m.y, currUnitType, "ally");
+    // config.push([
+    //     snapCoord(m.x),
+    //     snapCoord(m.y),
+    // ]);
 };
 onMousePress("left", putUnit);
 onMouseDown("left", () => {
@@ -221,15 +323,29 @@ function removeUnit() {
 
     for (const unit of get("ally")) {
         if (sx==snapCoord(unit.pos.x) && sy==snapCoord(unit.pos.y)) {
+            // console.log(unitData, unit, unit.type);
+            // unitData[unit.type].currCount--;
             destroy(unit);
-            config = config.filter(([x,y]) => !(x === sx && y == sy));
+            // console.log("koko");
+            // config = config.filter(([x,y]) => !(x === sx && y == sy));
+            // unitData[unit.type].config = unitData[unit.type].config.filter(({x, y}) => !(x===sx && y===sy));
         }
     }
-    
-    currUnits = 0;
-    for (const _ of get("ally")) {
-        currUnits++;
+    for (const [unitType, unit] of Object.entries(unitData)) {
+        for (const {x,y} of unit.config) {
+            if (sx===x && sy===y) {
+                // unit.config = unit.config.filter(({x, y}) => !(sx===x && sy===y));
+                unit.currCount--;
+            }
+        }
+        unit.config = unit.config.filter(({x, y}) => !(sx===x && sy===y));
+        // unit.currCount--;
     }
+    
+    // currUnits = 0;
+    // for (const _ of get("ally")) {
+    //     currUnits++;
+    // }
     unitsTextRefresh();
 };
 onMousePress("right", removeUnit);
@@ -251,7 +367,10 @@ onKeyPress("space", () => {
 // Reset the game
 onKeyPress("r", () => {
     if (isKeyDown("shift")) {
-        config = [];
+        // config = [];
+        for (const [unitType, unit] of Object.entries(unitData)) {
+            unit.config = [];
+        }
         currUnits = 0;
         unitsTextRefresh();
     }
@@ -263,7 +382,8 @@ onKeyPress("r", () => {
 onKeyPress("b", () => {
     if (coins<=0) return;
     coins--;
-    maxUnits++;
+    // maxUnits++;
+    unitData[currUnitType].maxCount++;
     coinsTextRefresh();
     unitsTextRefresh();
 });
