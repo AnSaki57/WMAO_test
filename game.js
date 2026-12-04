@@ -1,7 +1,9 @@
+// Grid constants
 const GRID_SIZE = 40;
 const GRID_ROWS = 24;
 const GRID_COLS = 41;
 
+// Colours
 const BG_COLOUR = [28, 33, 43];
 const BOX_COLOUR = [25, 35, 40];
 const BG_BORDER_COLOUR = [60, 70, 90];
@@ -9,16 +11,19 @@ const ALLY_BLUE = [70, 150, 255];
 const ENEMY_RED = [240, 80, 80];
 const UNIT_BORDER = [200, 200, 100];
 
+// Unit defaults
 const UNIT_SIZE = 28;
 const RECT_RAD = 4;
 const DEF_BORDER_THICKNESS = 2;
 
 const DEF_HEALTH = 100;
 const DEF_DPS = 35;
-const DEF_SPEED = 25;
+const DEF_SPEED = 60;
 
+// Unit-unit repulsion
 const SEPARATION_STRENGTH = 10;
 
+// Main window
 kaplay({
     width: GRID_COLS*GRID_SIZE,
     height: GRID_ROWS*GRID_SIZE,
@@ -28,45 +33,24 @@ kaplay({
 
 
 let phase = "PREP" // "PREP" / "BATTLE"
-// let config = [];
-/*let unitData = [[
-    "baseCircle",
-    [], // Config
-    2,  // MaxCount
-    0,  // Lvl
-    () => circle(UNIT_SIZE/2),  // Shape
-    100,    // Health
-    35,     // DPS
-    65,     // Speed
-],[
-    "tankSquare",
-    [],
-    0,
-    0, 
-    () => rect(UNIT_SIZE, UNIT_SIZE, { radius: 4 }),
-    400,
-    15,
-    30,
-],
-];*/
 
+// Default unit creator
 const createUnit = (overrides) => ({
     config: [],
     currCount: 0,
     maxCount: 0,
     lvl: 0,
-    health: 100,
-    dps: 10,
-    speed: 50,
-    ...overrides, // Overwrites only the defaults you specify
+    health: DEF_HEALTH,
+    dps: DEF_DPS,
+    speed: DEF_SPEED,
+    ...overrides, // Overwrites only the defaults specified
 });
 
+// Data for all units present, by type
 const unitData = {
     baseCircle: createUnit({
         maxCount: 2,
         shape: () => circle(UNIT_SIZE / 2),
-        dps: 35,
-        speed: 65,
     }),
     tankSquare: createUnit({
         shape: () => rect(UNIT_SIZE, UNIT_SIZE, { radius: 4 }),
@@ -78,42 +62,27 @@ const unitData = {
 
 let coins = 0;
 let currUnitType = "baseCircle";
-// let currUnits = 0;
-// let maxUnits = 2;
 
+// Spawn a unit (allied or enemy)
 function spawnUnit(x, y, type, team, respawn=false) {
     const isAlly = team === "ally";
-    // let makeshape, uhealth, udps, uspeed;
-    // for (t of unitData) {
-    //     if (t[0]===type) {
-    //         makeshape = t[4];
-    //         uhealth = t[5];
-    //         udps = t[6];
-    //         uspeed = t[7];
-    //         break;
-    //     }
-    // }
-    // makeshape = unitData[type].shape;
-
     
     x = snapCoord(x);
     y = snapCoord(y);
     
     for (const {config} of Object.values(unitData)) {
         for (const {cx,cy} of config) {
-            //console.log(cx, cy, x, y, "koko\n");
             if (cx===x && cy===y) return;
         }
     }
-    // for (const unitType of unitData) {
-    //     if (unitType[0] === type) {
-    //         unitType[1].push([x, y]);
-    //     }
-    // }
+    
+    // Add this to its respective config only if it's an ally,
+    // and wasn't added previously
     if (isAlly && !respawn) {
         unitData[type].config.push({x: x,y: y});
     }
     
+    // Add the actual unit into the context
     return add([
         unitData[type].shape(),
         pos(x, y),
@@ -133,28 +102,34 @@ function spawnUnit(x, y, type, team, respawn=false) {
     ]);
 }
 
+// Helper function for grid alignment
 function snapCoord(c) {
     return Math.floor(c / GRID_SIZE) * GRID_SIZE + GRID_SIZE / 2;
 }
 
+// Setup the battlefield units before the battle commences
 function setupBattlefield() {
     phase = "PREP";
     destroyAll("unit");
 
+    // Enemy placement (TODO: replace based on levelling system)
     for (let i = 0; i < 5; i++) {
         spawnUnit(GRID_SIZE*(18+i), GRID_SIZE*(7+Math.abs(i-2)), "baseCircle", "enemy");
     }
 
+    // Respawn allies from previous battle, exactly where they were
     for (const [unitType, {config}] of Object.entries(unitData)) {
         for (const {x, y} of config) {
             spawnUnit(x , y, unitType, "ally", true);
         }
     }
 
+    // Rematerialise the grid
     setGridColour(BG_BORDER_COLOUR);
 }
 
-// Grid
+// Grid of squares, for ease of unit placement
+// A bunch of thin rectangles stretched vertically or horiontally
 let Grid = [];
 for (let row = 0; row < GRID_ROWS/2; row++) {
     Grid = add([
@@ -174,13 +149,15 @@ for (let col = 0; col < GRID_COLS; col++) {
         "colline",
     ]);
 }
+
+// Helper function to reset grid colour during state changes
 function setGridColour(c) {
     get("gridline").forEach(line => {
         line.color = rgb(c);
     });
 }
 
-// Divider
+// Divider between enemy and ally territory
 add([
     rect(width(), 2),
     pos(0, height() / 2),
@@ -195,19 +172,18 @@ const TEXT_LBUFFER = 20;
 const TEXT_UBUFFER = 15;
 const TEXT_LSPACE = 5;
 
-// UI Header text
+// UI Header text for keybinding info
+const statusTextContentPrep = "PREP PHASE | Left-Click: Place units | Right-Click: Remove units | Shift: Drag | B: Buy units | SPACE: Fight | R: Reset";
+const statusTextContentBattle = "BATTLE IN PROGRESS! | Press R to Reset";
 const statusText = add([
-    text("PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset | B: Buy units", {
-        size: TEXT_SIZE,
+    text(statusTextContentPrep, {
+        size: TEXT_SIZE-5,
     }),
     pos(TEXT_LBUFFER, TEXT_UBUFFER),
     color(TEXT_COLOUR),
 ]);
 
 // Coins info
-function coinsTextRefresh() {
-    coinsText.text = "Coins: " + coins;
-}
 const coinsText = add([
     text("Coins: " + coins, {
         size: TEXT_SIZE,
@@ -216,21 +192,16 @@ const coinsText = add([
     color(TEXT_COLOUR),
 ]);
 
-// Units info
-/*function unitsTextRefresh() {
-    unitsText.text = "Units: " + currUnits + "/" + maxUnits;
+// Helper function for updating coin display with the latest number
+function coinsTextRefresh() {
+    coinsText.text = "Coins: " + coins;
 }
-const unitsText = add([
-    text("Units: " + currUnits + "/" + maxUnits, {
-        size: 25,
-    }),
-    pos(20,70),
-    color(220, 225, 235),
-]);*/
 
+// Units' info display (unit shape: count/maxcount)
 const unitsText = add([]);
 let i = 0;
 for ([unitType, unit] of Object.entries(unitData)) {
+    // Add unit shape
     unitsText.add([
         unit.shape(),
         pos(TEXT_LBUFFER+UNIT_SIZE/2,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)*2+(UNIT_SIZE+TEXT_LSPACE)*i+UNIT_SIZE/2),
@@ -241,10 +212,10 @@ for ([unitType, unit] of Object.entries(unitData)) {
         "textIcon",
         unitType,
     ]);
-    let uc = 0;
-    get(unitType).forEach(_ => {uc++;});
+    
+    // Count of unit type
     unitsText.add([
-        text(": " + uc + "/" + unit.maxCount, {
+        text(": " + unit.currCount + "/" + unit.maxCount, {
             size: TEXT_SIZE
         }),
         pos(TEXT_LBUFFER+UNIT_SIZE,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)*2+(UNIT_SIZE+TEXT_LSPACE)*i+TEXT_LSPACE),
@@ -255,55 +226,47 @@ for ([unitType, unit] of Object.entries(unitData)) {
 
     i++;
 }
-function unitsTextRefresh() {
-    // let i = 0;
-    // unitsText.get("*").forEach(unitType => {
-    //     let uc = 0;
-    //     get(unitType).forEach(_ => {uc++;});
-    //     unitType.get("textContent").text = ": " + uc + "/" + unitType.maxCount;
 
-    //     i++;
-    // });
+// Refresh unit count displays, after an updating event
+function unitsTextRefresh() {
     for (textContent of unitsText.get("textContent")) {
-        // console.log(textContent.text);
         for ([unitType, unit] of Object.entries(unitData)) {
-            // console.log(unitType, textContent);
             if (textContent.is(unitType)) {
-                // console.log("koko");
                 textContent.text = ": " + unit.currCount + "/" + unit.maxCount;
             }
         }
-        // textContent.text = 
     }
 }
 
 // --- INPUTS ---
 
-// Click to place an allied unit snapped to a grid
+// Function to place an allied unit snapped to a grid
 function putUnit() {
     if (phase !== "PREP") return;
     
     const m = mousePos();
     // Restrict placement to the left half of the screen
     if (m.y < height() / 2) return;
+
+    const sx = snapCoord(m.x);
+    const sy = snapCoord(m.y);
+
     // Disallow double placement
     for (const unit of get("ally")) {
-        if (snapCoord(m.x)==snapCoord(unit.pos.x) && snapCoord(m.y)==snapCoord(unit.pos.y)) {
+        if (sx==unit.pos.x && sy==unit.pos.y) {
             return;
         }
     }
 
-    //if (currUnits===maxUnits) return;
+    // Allow placement only if max cap has not been hit; update current count then
     if (unitData[currUnitType].currCount >= unitData[currUnitType].maxCount) return;
     unitData[currUnitType].currCount++; 
     unitsTextRefresh();
 
-    spawnUnit(m.x, m.y, currUnitType, "ally");
-    // config.push([
-    //     snapCoord(m.x),
-    //     snapCoord(m.y),
-    // ]);
+    spawnUnit(sx, sy, currUnitType, "ally");
 };
+
+// Place with left-click; hold shift for continuous placement 
 onMousePress("left", putUnit);
 onMouseDown("left", () => {
     if (isKeyDown("shift")) {
@@ -311,6 +274,7 @@ onMouseDown("left", () => {
     }
 });
 
+// Function to remove an allied unit
 function removeUnit() {
     if (phase !== "PREP") return;
 
@@ -321,33 +285,27 @@ function removeUnit() {
     const sx = snapCoord(m.x);
     const sy = snapCoord(m.y);
 
+    // Remove ally if found
     for (const unit of get("ally")) {
         if (sx==snapCoord(unit.pos.x) && sy==snapCoord(unit.pos.y)) {
-            // console.log(unitData, unit, unit.type);
-            // unitData[unit.type].currCount--;
             destroy(unit);
-            // console.log("koko");
-            // config = config.filter(([x,y]) => !(x === sx && y == sy));
-            // unitData[unit.type].config = unitData[unit.type].config.filter(({x, y}) => !(x===sx && y===sy));
         }
     }
+
+    // Update config accordingly to remove unit from there too
     for (const [unitType, unit] of Object.entries(unitData)) {
         for (const {x,y} of unit.config) {
             if (sx===x && sy===y) {
-                // unit.config = unit.config.filter(({x, y}) => !(sx===x && sy===y));
                 unit.currCount--;
             }
         }
         unit.config = unit.config.filter(({x, y}) => !(sx===x && sy===y));
-        // unit.currCount--;
     }
     
-    // currUnits = 0;
-    // for (const _ of get("ally")) {
-    //     currUnits++;
-    // }
     unitsTextRefresh();
 };
+
+// Place with right-click; hold shift for continuous placement 
 onMousePress("right", removeUnit);
 onMouseDown("right", () => {
     if (isKeyDown("shift")) {
@@ -359,15 +317,14 @@ onMouseDown("right", () => {
 onKeyPress("space", () => {
     if (phase === "PREP") {
         phase = "BATTLE";
-        statusText.text = "BATTLE IN PROGRESS! | Press R to Reset";
+        statusText.text = statusTextContentBattle;
+        setGridColour(BOX_COLOUR);
     }
-    setGridColour(BOX_COLOUR);
 });
 
 // Reset the game
 onKeyPress("r", () => {
     if (isKeyDown("shift")) {
-        // config = [];
         for (const [unitType, unit] of Object.entries(unitData)) {
             unit.config = [];
         }
@@ -375,14 +332,13 @@ onKeyPress("r", () => {
         unitsTextRefresh();
     }
     setupBattlefield();
-    statusText.text = "PREP PHASE: Click left side to place units | SPACE: Fight | R: Reset | B: Buy units";
+    statusText.text = statusTextContentPrep;
 });
 
 // Buy more units
 onKeyPress("b", () => {
     if (coins<=0) return;
     coins--;
-    // maxUnits++;
     unitData[currUnitType].maxCount++;
     coinsTextRefresh();
     unitsTextRefresh();
@@ -469,4 +425,5 @@ on("death", "unit", (unit) => {
     destroy(unit);
 });
 
-setupBattlefield();
+// Start off with an initial setup
+// setupBattlefield();
