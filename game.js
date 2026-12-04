@@ -30,132 +30,168 @@ kaplay({
     background: BG_COLOUR,
 });
 
+// --- STATIC DEFINITIONS ---
 
-
-let phase = "PREP" // "PREP" / "BATTLE"
-
-// Default unit creator
-const createUnit = (overrides) => ({
-    config: [],
-    currCount: 0,
-    maxCount: 0,
-    lvl: 0,
+const createUnitDef = (overrides) => ({
     health: DEF_HEALTH,
     dps: DEF_DPS,
     speed: DEF_SPEED,
-    ...overrides, // Overwrites only the defaults specified
+    ...overrides,
 });
 
-// Data for all units present, by type
-const unitData = {
-    baseCircle: createUnit({
-        maxCount: 2,
+const UNIT_DEFS = {
+    baseCircle: createUnitDef({
         shape: () => circle(UNIT_SIZE / 2),
     }),
-    tankSquare: createUnit({
-        shape: () => rect(UNIT_SIZE, UNIT_SIZE, { radius: 4 }),
+    tankSquare: createUnitDef({
+        shape: () => rect(UNIT_SIZE, UNIT_SIZE, { radius: RECT_RAD }),
         health: 400,
         dps: 15,
         speed: 30,
     }),
 };
 
-let coins = 0;
-let currUnitType = "baseCircle";
+const LEVELS = [
+    {
+        enemies: [
+            { type: "baseCircle", col: 18, row: 9, level: 1 },
+            { type: "baseCircle", col: 19, row: 8, level: 1 },
+            { type: "baseCircle", col: 20, row: 7, level: 1 },
+            { type: "baseCircle", col: 21, row: 8, level: 1 },
+            { type: "baseCircle", col: 22, row: 9, level: 1 },
+        ],
+    },
+    {
+        enemies: [
+            { type: "tankSquare", col: 18, row: 9, level: 1 },
+            { type: "tankSquare", col: 19, row: 9, level: 1 },
+            { type: "tankSquare", col: 20, row: 9, level: 1 },
+            { type: "tankSquare", col: 21, row: 9, level: 1 },
+            { type: "tankSquare", col: 22, row: 9, level: 1 },
+            { type: "baseCircle", col: 18, row: 7, level: 1 },
+            { type: "baseCircle", col: 20, row: 7, level: 1 },
+            { type: "baseCircle", col: 22, row: 7, level: 1 },
+        ],
+    },
+];
 
-// Spawn a unit (allied or enemy)
-function spawnUnit(x, y, type, team, respawn=false) {
+// Compute effective stats for any unit type and level
+function getUnitStats(type, level = 1) {
+    const def = UNIT_DEFS[type];
+    const mult = 1 + (level - 1) * 0.25;
+    return {
+        health: Math.round(def.health * mult),
+        dps: Math.round(def.dps * mult),
+        speed: def.speed,
+    };
+}
+
+// --- MUTABLE GAME STATE ---
+
+const gameState = {
+    phase: "PREP", // "PREP" | "BATTLE" | "VICTORY"
+    levelIndex: 0,
+    coins: 0,
+    currUnitType: "baseCircle",
+    roster: {
+        baseCircle: { maxCount: 2, level: 1 },
+        tankSquare: { maxCount: 0, level: 1 },
+    },
+    placements: [], // [{ type, col, row }]
+};
+
+function getPlacedCount(type) {
+    return gameState.placements.filter((p) => p.type === type).length;
+}
+
+// --- GRID HELPERS ---
+
+function gridToWorld(col, row) {
+    return {
+        x: col * GRID_SIZE + GRID_SIZE / 2,
+        y: row * GRID_SIZE + GRID_SIZE / 2,
+    };
+}
+
+function worldToGrid(x, y) {
+    return {
+        col: Math.floor(x / GRID_SIZE),
+        row: Math.floor(y / GRID_SIZE),
+    };
+}
+
+// --- SPAWNING & LEVEL SETUP ---
+
+// Pure entity spawner (does not mutate gameState.placements)
+function spawnUnit(col, row, type, team, level = 1) {
     const isAlly = team === "ally";
-    
-    let sx = snapCoord(x);
-    let sy = snapCoord(y);
-    
-    
-    // Add this to its respective config only if it's an ally,
-    // and wasn't added previously
-    if (isAlly && !respawn) {
-        for (const {config} of Object.values(unitData)) {
-            for (const {x,y} of config) {
-                console.log(sx, sy, x, y);
-                if (sx===x && sy===y) return;
-            }
-        }
+    const { x, y } = gridToWorld(col, row);
+    const stats = getUnitStats(type, level);
 
-        unitData[type].config.push({x: sx,y: sy});
-    }
-    
-    // Add the actual unit into the context
     return add([
-        unitData[type].shape(),
-        pos(sx, sy),
+        UNIT_DEFS[type].shape(),
+        pos(x, y),
         anchor("center"),
         area(),
         color(isAlly ? rgb(ALLY_BLUE) : rgb(ENEMY_RED)),
         outline(DEF_BORDER_THICKNESS, rgb(UNIT_BORDER)),
-        health(unitData[type].health),
+        health(stats.health),
         "unit",
         type,
         team,
         {
-            speed: unitData[type].speed,
-            dps: unitData[type].dps,
+            level,
+            speed: stats.speed,
+            dps: stats.dps,
             attackCooldown: 0,
         },
     ]);
 }
 
-// Helper function for grid alignment
-function snapCoord(c) {
-    return Math.floor(c / GRID_SIZE) * GRID_SIZE + GRID_SIZE / 2;
-}
-
 // Setup the battlefield units before the battle commences
 function setupBattlefield() {
-    phase = "PREP";
+    gameState.phase = "PREP";
     destroyAll("unit");
 
-    // Enemy placement (TODO: replace based on levelling system)
-    for (let i = 0; i < 5; i++) {
-        spawnUnit(GRID_SIZE*(18+i), GRID_SIZE*(7+Math.abs(i-2)), "baseCircle", "enemy");
+    // Spawn enemies defined for the current level
+    const levelData = LEVELS[gameState.levelIndex];
+    for (const enemy of levelData.enemies) {
+        spawnUnit(enemy.col, enemy.row, enemy.type, "enemy", enemy.level);
     }
 
-    // Respawn allies from previous battle, exactly where they were
-    for (const [unitType, {config}] of Object.entries(unitData)) {
-        for (const {x, y} of config) {
-            console.log(x, y, config);
-            spawnUnit(x , y, unitType, "ally", true);
-        }
+    // Respawn allies from saved placements using current roster levels
+    for (const { type, col, row } of gameState.placements) {
+        const level = gameState.roster[type].level;
+        spawnUnit(col, row, type, "ally", level);
     }
 
-    // Rematerialise the grid
     setGridColour(BG_BORDER_COLOUR);
+    statusText.text = getStatusText();
 }
 
-// Grid of squares, for ease of unit placement
-// A bunch of thin rectangles stretched vertically or horiontally
-let Grid = [];
-for (let row = 0; row < GRID_ROWS/2; row++) {
-    Grid = add([
+// --- GRID VISUALS ---
+
+for (let row = 0; row < GRID_ROWS / 2; row++) {
+    add([
         rect(width(), 1),
-        pos(0, height() / 2 + row*GRID_SIZE),
+        pos(0, height() / 2 + row * GRID_SIZE),
         color(BG_BORDER_COLOUR),
         "gridline",
         "rowline",
     ]);
 }
 for (let col = 0; col < GRID_COLS; col++) {
-    Grid = add([
-        rect(1, height()/2),
-        pos(col*GRID_SIZE, height()/2),
+    add([
+        rect(1, height() / 2),
+        pos(col * GRID_SIZE, height() / 2),
         color(BG_BORDER_COLOUR),
         "gridline",
         "colline",
     ]);
 }
 
-// Helper function to reset grid colour during state changes
 function setGridColour(c) {
-    get("gridline").forEach(line => {
+    get("gridline").forEach((line) => {
         line.color = rgb(c);
     });
 }
@@ -175,39 +211,52 @@ const TEXT_LBUFFER = 20;
 const TEXT_UBUFFER = 15;
 const TEXT_LSPACE = 5;
 
-// UI Header text for keybinding info
-const statusTextContentPrep = "PREP PHASE | Left-Click: Place units | Right-Click: Remove units | Shift: Drag | B: Buy units | SPACE: Fight | R: Reset";
-const statusTextContentBattle = "BATTLE IN PROGRESS! | Press R to Reset";
+function getStatusText() {
+    const lvl = `LEVEL ${gameState.levelIndex + 1}/${LEVELS.length}`;
+    if (gameState.phase === "BATTLE") {
+        return `${lvl} | BATTLE IN PROGRESS! | Press R to Reset`;
+    }
+    if (gameState.phase === "VICTORY") {
+        const hasNext = gameState.levelIndex < LEVELS.length - 1;
+        return hasNext
+            ? `${lvl} CLEARED! | N: Next Level | R: Replay`
+            : `${lvl} CLEARED! All levels complete | R: Replay`;
+    }
+    return `${lvl} | PREP PHASE | Left-Click: Place | Right-Click: Remove | Shift: Drag | B: Buy | SPACE: Fight | R: Reset`;
+}
+
 const statusText = add([
-    text(statusTextContentPrep, {
-        size: TEXT_SIZE-5,
+    text(getStatusText(), {
+        size: TEXT_SIZE - 5,
     }),
     pos(TEXT_LBUFFER, TEXT_UBUFFER),
     color(TEXT_COLOUR),
 ]);
 
-// Coins info
 const coinsText = add([
-    text("Coins: " + coins, {
+    text("Coins: " + gameState.coins, {
         size: TEXT_SIZE,
     }),
-    pos(TEXT_LBUFFER,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)),
+    pos(TEXT_LBUFFER, TEXT_UBUFFER + (TEXT_SIZE + TEXT_LSPACE)),
     color(TEXT_COLOUR),
 ]);
 
-// Helper function for updating coin display with the latest number
 function coinsTextRefresh() {
-    coinsText.text = "Coins: " + coins;
+    coinsText.text = "Coins: " + gameState.coins;
 }
 
-// Units' info display (unit shape: count/maxcount)
+// Units' info display (unit shape: count/maxCount)
 const unitsText = add([]);
 let i = 0;
-for (const [unitType, unit] of Object.entries(unitData)) {
-    // Add unit shape
+for (const [unitType, def] of Object.entries(UNIT_DEFS)) {
+    const rosterEntry = gameState.roster[unitType];
+
     unitsText.add([
-        unit.shape(),
-        pos(TEXT_LBUFFER+UNIT_SIZE/2,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)*2+(UNIT_SIZE+TEXT_LSPACE)*i+UNIT_SIZE/2),
+        def.shape(),
+        pos(
+            TEXT_LBUFFER + UNIT_SIZE / 2,
+            TEXT_UBUFFER + (TEXT_SIZE + TEXT_LSPACE) * 2 + (UNIT_SIZE + TEXT_LSPACE) * i + UNIT_SIZE / 2
+        ),
         anchor("center"),
         area(),
         color(ALLY_BLUE),
@@ -215,13 +264,15 @@ for (const [unitType, unit] of Object.entries(unitData)) {
         "textIcon",
         unitType,
     ]);
-    
-    // Count of unit type
+
     unitsText.add([
-        text(": " + unit.currCount + "/" + unit.maxCount, {
-            size: TEXT_SIZE
+        text(": " + getPlacedCount(unitType) + "/" + rosterEntry.maxCount, {
+            size: TEXT_SIZE,
         }),
-        pos(TEXT_LBUFFER+UNIT_SIZE,TEXT_UBUFFER+(TEXT_SIZE+TEXT_LSPACE)*2+(UNIT_SIZE+TEXT_LSPACE)*i+TEXT_LSPACE),
+        pos(
+            TEXT_LBUFFER + UNIT_SIZE,
+            TEXT_UBUFFER + (TEXT_SIZE + TEXT_LSPACE) * 2 + (UNIT_SIZE + TEXT_LSPACE) * i + TEXT_LSPACE
+        ),
         color(TEXT_COLOUR),
         "textContent",
         unitType,
@@ -230,12 +281,11 @@ for (const [unitType, unit] of Object.entries(unitData)) {
     i++;
 }
 
-// Refresh unit count displays, after an updating event
 function unitsTextRefresh() {
     for (const textContent of unitsText.get("textContent")) {
-        for (const [unitType, unit] of Object.entries(unitData)) {
+        for (const [unitType, rosterEntry] of Object.entries(gameState.roster)) {
             if (textContent.is(unitType)) {
-                textContent.text = ": " + unit.currCount + "/" + unit.maxCount;
+                textContent.text = ": " + getPlacedCount(unitType) + "/" + rosterEntry.maxCount;
             }
         }
     }
@@ -243,33 +293,28 @@ function unitsTextRefresh() {
 
 // --- INPUTS ---
 
-// Function to place an allied unit snapped to a grid
 function putUnit() {
-    if (phase !== "PREP") return;
-    
+    if (gameState.phase !== "PREP") return;
+
     const m = mousePos();
-    // Restrict placement to the left half of the screen
     if (m.y < height() / 2) return;
 
-    const sx = snapCoord(m.x);
-    const sy = snapCoord(m.y);
+    const { col, row } = worldToGrid(m.x, m.y);
 
     // Disallow double placement
-    for (const unit of get("ally")) {
-        if (sx==unit.pos.x && sy==unit.pos.y) {
-            return;
-        }
+    if (gameState.placements.some((p) => p.col === col && p.row === row)) {
+        return;
     }
 
-    // Allow placement only if max cap has not been hit; update current count then
-    if (unitData[currUnitType].currCount >= unitData[currUnitType].maxCount) return;
-    unitData[currUnitType].currCount++; 
+    const type = gameState.currUnitType;
+    const rosterEntry = gameState.roster[type];
+    if (getPlacedCount(type) >= rosterEntry.maxCount) return;
+
+    gameState.placements.push({ type, col, row });
+    spawnUnit(col, row, type, "ally", rosterEntry.level);
     unitsTextRefresh();
+}
 
-    spawnUnit(sx, sy, currUnitType, "ally");
-};
-
-// Place with left-click; hold shift for continuous placement 
 onMousePress("left", putUnit);
 onMouseDown("left", () => {
     if (isKeyDown("shift")) {
@@ -277,38 +322,28 @@ onMouseDown("left", () => {
     }
 });
 
-// Function to remove an allied unit
 function removeUnit() {
-    if (phase !== "PREP") return;
+    if (gameState.phase !== "PREP") return;
 
     const m = mousePos();
-    // Restrict removal to the left half of the screen
     if (m.y < height() / 2) return;
 
-    const sx = snapCoord(m.x);
-    const sy = snapCoord(m.y);
+    const { col, row } = worldToGrid(m.x, m.y);
 
-    // Remove ally if found
+    const prevLen = gameState.placements.length;
+    gameState.placements = gameState.placements.filter((p) => !(p.col === col && p.row === row));
+    if (gameState.placements.length === prevLen) return;
+
     for (const unit of get("ally")) {
-        if (sx==snapCoord(unit.pos.x) && sy==snapCoord(unit.pos.y)) {
+        const unitGrid = worldToGrid(unit.pos.x, unit.pos.y);
+        if (unitGrid.col === col && unitGrid.row === row) {
             destroy(unit);
         }
     }
 
-    // Update config accordingly to remove unit from there too
-    for (const [unitType, unit] of Object.entries(unitData)) {
-        for (const {x,y} of unit.config) {
-            if (sx===x && sy===y) {
-                unit.currCount--;
-            }
-        }
-        unit.config = unit.config.filter(({x, y}) => !(sx===x && sy===y));
-    }
-    
     unitsTextRefresh();
-};
+}
 
-// Place with right-click; hold shift for continuous placement 
 onMousePress("right", removeUnit);
 onMouseDown("right", () => {
     if (isKeyDown("shift")) {
@@ -318,69 +353,68 @@ onMouseDown("right", () => {
 
 // Start the battle
 onKeyPress("space", () => {
-    if (phase === "PREP") {
-        phase = "BATTLE";
-        statusText.text = statusTextContentBattle;
+    if (gameState.phase === "PREP") {
+        gameState.phase = "BATTLE";
+        statusText.text = getStatusText();
         setGridColour(BOX_COLOUR);
     }
 });
 
-// Reset the game
+// Advance to the next level after victory
+onKeyPress("n", () => {
+    if (gameState.phase !== "VICTORY") return;
+    if (gameState.levelIndex >= LEVELS.length - 1) return;
+    gameState.levelIndex++;
+    setupBattlefield();
+});
+
+// Reset the current level (Shift+R clears placements)
 onKeyPress("r", () => {
     if (isKeyDown("shift")) {
-        for (const [unitType, unit] of Object.entries(unitData)) {
-            unit.config = [];
-            unit.currCount = 0;
-        }
+        gameState.placements = [];
         unitsTextRefresh();
     }
     setupBattlefield();
-    statusText.text = statusTextContentPrep;
 });
 
 // Buy more units
 onKeyPress("b", () => {
-    if (coins<=0) return;
-    coins--;
-    unitData[currUnitType].maxCount++;
+    if (gameState.coins <= 0) return;
+    gameState.coins--;
+    gameState.roster[gameState.currUnitType].maxCount++;
     coinsTextRefresh();
     unitsTextRefresh();
 });
 
 // --- GAME LOOP & COMBAT ---
 
-// Move every unit toward its nearest opponent
 onUpdate("unit", (unit) => {
-    if (phase !== "BATTLE") return;
+    if (gameState.phase !== "BATTLE") return;
 
     const enemyTag = unit.is("ally") ? "enemy" : "ally";
     const targets = get(enemyTag);
     if (targets.length === 0) return;
 
-    // Find closest target
     let nearest = targets[0];
     let minDist = unit.pos.dist(nearest.pos);
 
     for (const t of targets) {
         const d = unit.pos.dist(t.pos);
         if (d < minDist) {
-        minDist = d;
-        nearest = t;
+            minDist = d;
+            nearest = t;
         }
     }
 
-    // 2. Seek toward nearest enemy
     let moveVec = vec2(0, 0);
     if (minDist > UNIT_SIZE - 2) {
         moveVec = moveVec.add(nearest.pos.sub(unit.pos).unit());
     }
 
-    // 3. Separate from any unit that is too close
     for (const other of get("unit")) {
         if (other === unit) continue;
 
         const isSameTeam = other.is("ally") === unit.is("ally");
-        // Keep opponents at UNIT_SIZE - 2 so onCollideUpdate still fires
         const minSpace = isSameTeam ? UNIT_SIZE + 6 : UNIT_SIZE - 2;
 
         const diff = unit.pos.sub(other.pos);
@@ -395,35 +429,38 @@ onUpdate("unit", (unit) => {
         }
     }
 
-    // 4. Apply movement (clamp length to 1 so tiny overlaps don't jitter)
     const len = moveVec.len();
     if (len > 0) {
         const clamped = len > 1 ? moveVec.unit() : moveVec;
         unit.move(clamped.scale(unit.speed));
     }
 
-    if (unit.attackCooldown>0) unit.attackCooldown -= 1;
+    if (unit.attackCooldown > 0) unit.attackCooldown -= 1;
 });
 
-// Deal damage continuously while colliding
 onCollideUpdate("ally", "enemy", (ally, enemy) => {
-    if (phase !== "BATTLE") return;
+    if (gameState.phase !== "BATTLE") return;
 
     if (enemy.attackCooldown <= 0) {
         ally.hurt(enemy.dps);
-        enemy.attackCooldown = 1/dt();
+        enemy.attackCooldown = 1 / dt();
     }
     if (ally.attackCooldown <= 0) {
         enemy.hurt(ally.dps);
-        ally.attackCooldown = 1/dt();
+        ally.attackCooldown = 1 / dt();
     }
 });
 
-// Remove units when health hits 0
 on("death", "unit", (unit) => {
     if (unit.is("enemy")) {
-        coins++;
+        gameState.coins++;
         coinsTextRefresh();
+
+        const remainingEnemies = get("enemy").filter((e) => e !== unit).length;
+        if (remainingEnemies === 0 && gameState.phase === "BATTLE") {
+            gameState.phase = "VICTORY";
+            statusText.text = getStatusText();
+        }
     }
     destroy(unit);
 });
