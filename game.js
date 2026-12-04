@@ -426,4 +426,4 @@ on("death", "unit", (unit) => {
 });
 
 // Start off with an initial setup
-// setupBattlefield();
+setupBattlefield();
